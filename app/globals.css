@@ -139,3 +139,6 @@ body{margin:0;font-family:Arial,Helvetica,sans-serif;background:var(--background
 @keyframes paper-tab-enter{0%{opacity:0;transform:translateY(28px) scaleY(.94)}65%{opacity:1;transform:translateY(-3px) scaleY(1.025)}100%{opacity:1;transform:translateY(0) scaleY(1)}}
 .paper-tab{transform-origin:center bottom;animation:paper-tab-enter 220ms cubic-bezier(.22,.61,.36,1) both}
 @media(prefers-reduced-motion:reduce){.paper-tab{animation:none}}
+.citation-import-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.citation-import-actions button{font-size:12px;padding:8px 10px}
+.paper-tab{position:relative}.paper-tab[data-drop-side]::after{content:"";position:absolute;top:4px;bottom:4px;width:2px;border-radius:2px;background:#638459;pointer-events:none}.paper-tab[data-drop-side=before]::after{left:0}.paper-tab[data-drop-side=after]::after{right:0}
+.paper-title-button{display:block;text-align:left;background:none;border:0;padding:0;font:inherit;color:inherit}.library-list .paper-title-button:hover{text-decoration:underline;text-underline-offset:2px}
