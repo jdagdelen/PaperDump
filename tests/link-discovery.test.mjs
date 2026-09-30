@@ -23,6 +23,18 @@ test('missing verified links remain empty rather than fabricated',()=>{
  const empty={url:'',source:'',evidence:''};const patch=verifiedLinks({project:empty,github:empty,notes:'No official links found'},response);
  assert.equal(patch.project,undefined);assert.equal(patch.github,undefined);
 });
+test('project-page acceptance is saved with evidence, independently of preprint BibTeX',()=>{
+ const publication={venue:'Conference on Robot Learning (CoRL) 2025',state:'accepted',source:project,evidence:'Accepted to Conference on Robot Learning (CoRL) 2025'};
+ const patch=verifiedLinks({...result,publication},response);
+ assert.equal(patch.venue,publication.venue);
+ assert.equal(patch.publicationState,'accepted');
+ assert.equal(patch.venueSource,project);
+ assert.equal(patch.venueEvidence,publication.evidence);
+ for(const invalid of [{source:'https://unconsulted.org'},{state:'published-ish'},{evidence:''},{venue:'arXiv'}]){
+  assert.throws(()=>verifiedLinks({...result,publication:{...publication,...invalid}},response),/unverified venue/);
+ }
+ assert.equal(verifiedLinks({...result,publication:{venue:'',state:'',source:'',evidence:''}},response).venue,undefined);
+});
 test('repeated embedded links retain first-page occurrence for metadata extraction',async()=>{
  const doc=await PDFDocument.create();
  for(let i=0;i<2;i++){const page=doc.addPage();page.node.set(PDFName.of('Annots'),doc.context.obj([{Subtype:'Link',A:{S:'URI',URI:PDFString.of(project)}}]));}
