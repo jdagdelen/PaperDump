@@ -3,7 +3,9 @@ contextBridge.exposeInMainWorld('paperdump',{
  setReaderActive:active=>ipcRenderer.invoke('reader:active',active),
  onReaderPinch:callback=>{const listener=(_event,phase)=>callback(phase);ipcRenderer.on('reader:pinch',listener);return ()=>ipcRenderer.removeListener('reader:pinch',listener);},
  onReaderZoom:callback=>{const listener=(_event,amount)=>callback(amount);ipcRenderer.on('reader:zoom',listener);return ()=>ipcRenderer.removeListener('reader:zoom',listener);},
+ search:query=>ipcRenderer.invoke('papers:search',query),
  list:()=>ipcRenderer.invoke('papers:list'),
+ markRead:id=>ipcRenderer.invoke('papers:read-at',id),
  get:id=>ipcRenderer.invoke('papers:get',id),
  update:(id,patch)=>ipcRenderer.invoke('papers:update',id,patch),
  read:id=>ipcRenderer.invoke('papers:read',id),
@@ -20,5 +22,6 @@ contextBridge.exposeInMainWorld('paperdump',{
  cancelConnect:()=>ipcRenderer.invoke('openai:cancel'),
  selectAccount:id=>ipcRenderer.invoke('openai:select',id),
  disconnect:()=>ipcRenderer.invoke('openai:disconnect'),
+ onImportResult:callback=>{const listener=(_event,results)=>callback(results);ipcRenderer.on('papers:import-result',listener);return ()=>ipcRenderer.removeListener('papers:import-result',listener);},
  onChange:callback=>{const listener=()=>callback();ipcRenderer.on('library:changed',listener);return ()=>ipcRenderer.removeListener('library:changed',listener);}
 });

@@ -1,0 +1,6 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {paperTabs,emptyTabs} from '../lib/paper-tabs.mjs';
+test('opening papers keeps existing tabs, selects duplicates, and preserves tabs when returning to library',()=>{let state=paperTabs(emptyTabs,{type:'open',paper:{id:'a'}});state=paperTabs(state,{type:'open',paper:{id:'b'}});state=paperTabs(state,{type:'open',paper:{id:'a'}});assert.equal(state.papers.length,2);assert.equal(state.active,'a');state=paperTabs(state,{type:'select',id:null});assert.equal(state.active,null);assert.equal(state.papers.length,2);});
+test('closing selects a neighbor and late metadata never resurrects closed tabs',()=>{let state=paperTabs(emptyTabs,{type:'open',paper:{id:'a'}});state=paperTabs(state,{type:'open',paper:{id:'b'}});state=paperTabs(state,{type:'close',id:'b'});assert.equal(state.active,'a');state=paperTabs(state,{type:'update',paper:{id:'b',title:'Late update'}});assert.equal(state.papers.length,1);state=paperTabs(state,{type:'close',id:'a'});assert.deepEqual(state,emptyTabs);});
+test('closing a background tab keeps the active paper',()=>{let state=paperTabs(emptyTabs,{type:'open',paper:{id:'a'}});state=paperTabs(state,{type:'open',paper:{id:'b'}});state=paperTabs(state,{type:'close',id:'a'});assert.equal(state.active,'b');});
