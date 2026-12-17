@@ -19,6 +19,9 @@ export class Library{
  directory(id){return path.join(this.root,'papers',validateId(id));}
  file(id){
   validateId(id);const row=this.db.prepare('SELECT data FROM papers WHERE id=?').get(id);const p=row&&JSON.parse(row.data);
+  return this.paperPath(id,p);
+ }
+ paperPath(id,p){
   if(p?.storedFilename){if(safeFilename(p.storedFilename,220)!==p.storedFilename)throw new Error('Invalid stored filename.');return path.join(this.root,'papers',p.storedFilename);}
   const pending=path.join(this.root,'.pending',id+'.pdf');return existsSync(pending)?pending:path.join(this.directory(id),'document.pdf');
  }
@@ -34,7 +37,25 @@ export class Library{
   return {paper:{...p,originalFilename:p.originalFilename||p.filename,filename,storedFilename:filename},source};
  }
  get(id){const row=this.db.prepare('SELECT data FROM papers WHERE id=?').get(validateId(id));if(!row)throw new Error('Paper not found.');return {...JSON.parse(row.data),folderId:this.paperFolder(id)};}
- list(){return this.db.prepare('SELECT data FROM papers').all().map(r=>{const p=JSON.parse(r.data);return {...p,folderId:this.paperFolder(p.id),searchText:[...new Set(searchWords(p.text))].join(' '),text:undefined,references:undefined,local:existsSync(this.file(p.id))};}).sort((a,b)=>b.created-a.created);}
+ searchCache=new Map();
+ list(){
+  const rows=this.db.prepare(`SELECT p.data, f.folder_id AS folderId
+   FROM papers p LEFT JOIN paper_folders f ON f.paper_id=p.id
+  `).all();
+  const papers=[];
+  for(const {data,folderId} of rows){
+   const p=JSON.parse(data);
+   if(p.removedAt){this.searchCache.delete(p.id);continue;}
+   let cached=this.searchCache.get(p.id);
+   if(!cached||cached.text!==p.text){
+    cached={text:p.text,searchText:[...new Set(searchWords(p.text))].join(' ')};
+    this.searchCache.set(p.id,cached);
+   }
+   papers.push({...p,folderId,searchText:cached.searchText,text:undefined,references:undefined,
+    local:existsSync(this.paperPath(validateId(p.id),p))});
+  }
+  return papers.sort((a,b)=>b.created-a.created);
+ }
  save(p){validateId(p.id);const finalized=this.finalize(p);p=finalized.paper;this.db.prepare('INSERT INTO papers(id,data) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data').run(p.id,JSON.stringify(p));if(finalized.source){try{unlinkSync(finalized.source);rmdirSync(path.dirname(finalized.source));}catch{}}return p;}
  backfillCitationOrigins(){
   if(this.setting('citationOriginsMigrated'))return;

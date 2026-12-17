@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('paperdump',{
  update:(id,patch)=>ipcRenderer.invoke('papers:update',id,patch),
  read:id=>ipcRenderer.invoke('papers:read',id),
  import:()=>ipcRenderer.invoke('papers:import'),
+ importInboxFiles:files=>ipcRenderer.invoke('papers:drop-inbox',Array.from(files,file=>webUtils.getPathForFile(file))),
  importDropped:files=>ipcRenderer.invoke('papers:drop',Array.from(files,file=>webUtils.getPathForFile(file))),
  citationDetails:(parentId,index)=>ipcRenderer.invoke('citation:details',parentId,index),
  downloadCitation:(parentId,index)=>ipcRenderer.invoke('citation:download',parentId,index),
