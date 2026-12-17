@@ -1,3 +1,4 @@
+import {mergePublication} from '../lib/publication.mjs';
 import fs from 'node:fs/promises';
 import {PDFDocument} from 'pdf-lib';
 import {consumeResponse,embeddedLinks,ExtractionError} from './openai-extract.mjs';
@@ -61,7 +62,7 @@ export class LinkDiscoveryQueue{
     const patch=await this.discover({paper:p,links,auth:this.auth,signal:this.controller.signal});
     if(this.closed||this.controller.signal.aborted||this.auth.status().active!==account)break;
     const current=this.library.get(p.id);
-    this.library.save({...current,downloadURL:current.downloadURL||(current.importOrigin==='citation'?current.sourceURL:undefined),...patch,linkDiscoveryTitle:p.title,linkDiscoveryVersion:3,linkDiscoveryAt:Date.now(),linkDiscoveryStatus:'complete',linkDiscoveryRetryAt:0,linkDiscoveryError:''});
+    this.library.save({...mergePublication(current,patch),downloadURL:current.downloadURL||(current.importOrigin==='citation'?current.sourceURL:undefined),linkDiscoveryTitle:p.title,linkDiscoveryVersion:3,linkDiscoveryAt:Date.now(),linkDiscoveryStatus:'complete',linkDiscoveryRetryAt:0,linkDiscoveryError:''});
    }catch(error){if(this.closed)break;this.library.save({...this.library.get(p.id),linkDiscoveryStatus:'retrying',linkDiscoveryError:error.message,linkDiscoveryRetryAt:Date.now()+5*60000});}
    this.onChange();
   }}finally{this.running=false;}

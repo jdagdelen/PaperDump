@@ -21,6 +21,8 @@ Imported PDFs are copied and SHA-256 verified before they enter a persistent ext
 
 No API key is required for this connection. OpenAI extraction needs internet access and is subject to the selected account's plan availability and limits. Offline imports remain local and retry with backoff. Authentication failures wait for reconnection. Oversized or unreadable documents show an extraction error. There is no manual metadata-entry workflow.
 
+For recognized preprints, PaperDump sends the title to Crossref and Semantic Scholar after extraction and checks arXiv when it has an arXiv ID. It repeats the check weekly while the app is running. The inspector keeps the imported PDF’s metadata and shows a separate **Published version** for a matching Crossref journal or proceedings record. Matching uses title similarity, author overlap and year proximity. Major title changes or multiple matching DOIs can leave the publication unresolved. The original PDF stays in place.
+
 ## Storage
 
 On macOS, data lives under `~/Library/Application Support/PaperDump/`:

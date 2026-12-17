@@ -142,3 +142,7 @@ body{margin:0;font-family:Arial,Helvetica,sans-serif;background:var(--background
 .citation-import-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.citation-import-actions button{font-size:12px;padding:8px 10px}
 .paper-tab{position:relative}.paper-tab[data-drop-side]::after{content:"";position:absolute;top:4px;bottom:4px;width:2px;border-radius:2px;background:#638459;pointer-events:none}.paper-tab[data-drop-side=before]::after{left:0}.paper-tab[data-drop-side=after]::after{right:0}
 .paper-title-button{display:block;text-align:left;background:none;border:0;padding:0;font:inherit;color:inherit}.library-list .paper-title-button:hover{text-decoration:underline;text-underline-offset:2px}
+
+.published-version{border-block:1px solid #dce3d5;margin:18px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+.published-version p{margin-top:6px}
+.published-version button{min-width:0;text-align:left;overflow-wrap:anywhere}
