@@ -1,3 +1,4 @@
+import {abstractKey,localAbstractMatch} from '../lib/abstract-identity.mjs';
 import {fetchAbstract} from './abstracts.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -23,9 +24,62 @@ export class CitationDownloads{
  constructor({library,queue,onChange=()=>{},resolver=resolveCitation,abstractResolver=fetchAbstract}){Object.assign(this,{library,queue,onChange,resolver,abstractResolver});this.abstractCache=new Map();this.abstractPending=new Map();this.pending=new Map();this.detailPending=new Map();}
  reference(parentId,index){const p=this.library.get(parentId);if(!Number.isInteger(index)||index<0||index>=p.references.length)throw new Error('Citation not found.');return {paper:p,reference:p.references[index]};}
  details(parentId,index){const key=parentId+':'+index;if(this.detailPending.has(key))return this.detailPending.get(key);const task=this.loadDetails(parentId,index).finally(()=>this.detailPending.delete(key));this.detailPending.set(key,task);return task;}
- async loadDetails(parentId,index){const {reference,paper}=this.reference(parentId,index);const saved=paper.citationDetails?.[referenceKey(reference)];if(saved?.abstract)return saved;const local=this.library.list().find(p=>(reference.doi&&p.doi?.toLowerCase()===reference.doi.toLowerCase())||normalizeTitle(p.title)===normalizeTitle(reference.title));if(local){const full=this.library.get(local.id);if(full.abstract)return {abstract:full.abstract};}if(reference.abstract)return {abstract:reference.abstract};const key=reference.doi?.toLowerCase()||normalizeTitle(reference.title);let result=this.abstractCache.get(key);if(result&&!result.abstract&&Date.now()-result.checkedAt>30000)result=null;if(!result){let task=this.abstractPending.get(key);if(!task){task=this.abstractResolver(reference).then(value=>{const cached={...value,checkedAt:Date.now()};this.abstractCache.set(key,cached);return cached;}).finally(()=>this.abstractPending.delete(key));this.abstractPending.set(key,task);}result=await task;}if(result.abstract){const latest=this.library.get(parentId);this.library.save({...latest,citationDetails:{...latest.citationDetails,[referenceKey(reference)]:result}});}return result;}
+ activeLookups=0;
+ waiting=[];
+ async resolveAbstract(reference,parent){
+  // Bound fan-out for grouped citations and rapid pointer movement.
+  if(this.activeLookups>=3)await new Promise(resolve=>this.waiting.push(resolve));
+  else this.activeLookups++;
+  try{return await this.abstractResolver(reference,{parent});}
+  finally{
+   const next=this.waiting.shift();
+   if(next)next();else this.activeLookups--;
+  }
+ }
+ async loadDetails(parentId,index){
+  const {reference,paper}=this.reference(parentId,index);
+  const slot=referenceKey(reference),key=abstractKey(reference);
+  const saved=paper.citationDetails?.[slot];
+  if(saved?.abstract&&(!saved.key||saved.key===key))return saved;
+  if(reference.abstract)return {abstract:reference.abstract};
+  if(!key)return {abstract:'',status:'insufficient_metadata'};
+  const papers=this.library.list();
+  const local=papers.find(p=>p.id===paper.citationLinks?.[slot]||localAbstractMatch(reference,p));
+  if(local){
+   const full=this.library.get(local.id);
+   if(full.abstract)return {abstract:full.abstract,title:full.title};
+  }
+  let result=this.abstractCache.get(key);
+  if(result&&!result.abstract&&Date.now()>=result.retryAt)result=null;
+  if(!result){
+   for(const p of papers){
+    result=Object.values(p.citationDetails||{}).find(value=>value?.key===key&&value.abstract);
+    if(result)break;
+   }
+  }
+  if(!result){
+   let task=this.abstractPending.get(key);
+   if(!task){
+    task=this.resolveAbstract(reference,paper).then(value=>{
+     const retryMs=value.status==='rate_limited'?60000:value.status==='not_found'?300000:5000;
+     const cached={...value,key,checkedAt:Date.now(),...(!value.abstract?{retryAt:Date.now()+retryMs}:{})};
+     this.abstractCache.set(key,cached);
+     return cached;
+    }).finally(()=>this.abstractPending.delete(key));
+    this.abstractPending.set(key,task);
+   }
+   result=await task;
+  }
+  if(result.abstract){
+   const latest=this.library.get(parentId);
+   const current=latest.references?.[index];
+   if(current&&abstractKey(current)===key&&referenceKey(current)===slot)
+    this.library.save({...latest,citationDetails:{...latest.citationDetails,[slot]:result}});
+  }
+  return result;
+ }
  download(parentId,index){const key=parentId+':'+index;if(this.pending.has(key))return this.pending.get(key);const task=this.run(parentId,index).finally(()=>this.pending.delete(key));this.pending.set(key,task);return task;}
- async run(parentId,index){const {reference}=this.reference(parentId,index);const existing=this.library.list().find(p=>(reference.doi&&p.doi?.toLowerCase()===reference.doi.toLowerCase())||normalizeTitle(p.title)===normalizeTitle(reference.title));if(existing){this.link(parentId,reference,existing.id);return {id:existing.id,title:existing.title,duplicate:true};}
+ async run(parentId,index){const {reference}=this.reference(parentId,index);const existing=this.library.list().find(p=>localAbstractMatch(reference,p));if(existing){this.link(parentId,reference,existing.id);return {id:existing.id,title:existing.title,duplicate:true};}
  const {download,metadata}=await this.resolver(reference);const tempRoot=await fs.mkdtemp(path.join(this.library.root,'citation-import-'));try{const filename=(metadata.title||reference.title).replace(/[^\p{L}\p{N} ._-]/gu,'').slice(0,100)+'.pdf';const file=path.join(tempRoot,filename);await fs.writeFile(file,download.bytes);const paper=await this.library.importFile(file,async()=>({title:metadata.title||reference.title,authors:metadata.authors||reference.authors||'',year:metadata.year||reference.year||'',doi:metadata.doi||reference.doi||'',sourceURL:download.url,downloadURL:download.url,importOrigin:'citation',importedFromPaperId:parentId,importedFromCitationLabel:normalizeLabel(reference.label)}));this.link(parentId,reference,paper.id);this.queue.enqueue(paper.id);return {id:paper.id,title:paper.title,duplicate:!!paper.duplicate};}finally{await fs.rm(tempRoot,{recursive:true,force:true});}}
  link(parentId,reference,id){const p=this.library.get(parentId);this.library.save({...p,citationLinks:{...p.citationLinks,[referenceKey(reference)]:id},updated:Date.now()});this.onChange();}
 }

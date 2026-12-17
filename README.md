@@ -23,6 +23,12 @@ No API key is required for this connection. OpenAI extraction needs internet acc
 
 For recognized preprints, PaperDump sends the title to Crossref and Semantic Scholar after extraction and checks arXiv when it has an arXiv ID. It repeats the check weekly while the app is running. The inspector keeps the imported PDF’s metadata and shows a separate **Published version** for a matching Crossref journal or proceedings record. Matching uses title similarity, author overlap and year proximity. Major title changes or multiple matching DOIs can leave the publication unresolved. The original PDF stays in place.
 
+## Citation abstracts
+
+Hovering briefly over a citation starts a lookup. Click to read the abstract. PaperDump checks saved results and local papers first. For papers with an arXiv ID or DOI, it can request the bibliography from Semantic Scholar once and reuse matching abstracts for an hour. It saves successful previews in the local library for offline reading.
+
+Online lookup sends paper identifiers or citation titles to Semantic Scholar, OpenAlex, Crossref, Europe PMC, PubMed, arXiv and OpenReview as applicable. It can also follow DOI links and check supported scholarly landing pages. A preview left open retries a temporary failure once. A missing result means the checked sources did not yield a matching abstract.
+
 ## Storage
 
 On macOS, data lives under `~/Library/Application Support/PaperDump/`:

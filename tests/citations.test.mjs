@@ -64,3 +64,36 @@ test('each number in an ATHENA-style citation group gets its own target',async()
  assert.deepEqual(targets.map(t=>t.references[0].label),['5','10','11']);
  assert.deepEqual(referencesForMarker('10,',refs),[refs[1]]);
 });
+
+test('raised journal citations work without links, excluding subscripts, page numbers and powers',async()=>{
+ const {superscriptCitations}=await import('../lib/citations.mjs');
+ const refs=Array.from({length:55},(_,i)=>({label:String(i+1)}));
+ const run=(str,x,y,height,width)=>({str,transform:[height,0,0,height,x,y],height,width});
+ const matches=(before,number,y=104)=>superscriptCitations([run(before,30,100,9,60),run(number,90,y,6,10)],refs).flatMap(m=>m.references.map(r=>r.label));
+ assert.deepEqual(matches('synthesis.','1–4 '),['1','2','3','4']);
+ assert.deepEqual(matches('databases','4,18'),['4','18']);
+ assert.deepEqual(matches('selectivity.','40'),['40']);
+ assert.deepEqual(matches('CO','2',98),[]);
+ assert.deepEqual(matches('R','2'),[]);
+ assert.deepEqual(matches('page','2',100),[]);
+ assert.deepEqual(matches('not cited.','84'),[]);
+});
+
+test('raised citation hit boxes cover the glyphs with the installed PDF.js viewport at multiple zooms and rotations',async()=>{
+ const {PDFDocument}=await import('pdf-lib');
+ const {getDocument}=await import('pdfjs-dist/legacy/build/pdf.mjs');
+ const {superscriptBounds}=await import('../lib/citations.mjs');
+ const pdf=await PDFDocument.create();
+ pdf.addPage([600,800]);
+ const loading=getDocument({data:await pdf.save(),verbosity:0});const doc=await loading.promise;
+ try{
+  const page=await doc.getPage(1);
+  for(const rotation of [0,90,180,270])for(const scale of [1,1.8]){
+   const viewport=page.getViewport({scale,rotation});
+   const mark={x:112,y:100,width:12,height:6};
+   const box=superscriptBounds(viewport,mark);
+   const [x,y]=viewport.convertToViewportPoint(118,102);
+   assert.ok(box.left<x&&box.left+box.width>x&&box.top<y&&box.top+box.height>y);
+  }
+ }finally{await loading.destroy();}
+});

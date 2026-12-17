@@ -1,3 +1,4 @@
+import {localAbstractMatch} from '../lib/abstract-identity.mjs';
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {paperWidthScale,DEFAULT_PAPER_WIDTH} from '../lib/reader-width.mjs';
@@ -8,7 +9,7 @@ import {getDocument,GlobalWorkerOptions,VerbosityLevel} from 'pdfjs-dist';
 import workerURL from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import {EventBus,PDFViewer,PDFLinkService} from 'pdfjs-dist/web/pdf_viewer.mjs';
 import {ContextMenu,ContextMenuTrigger,ContextMenuContent,ContextMenuItem,ContextMenuSeparator,ContextMenuLabel} from '@/components/ui/context-menu';
-import {normalizeLabel,referencesForMarker,citationText,normalizeTitle,inlineCitationOccurrences,referenceKey,referenceLabel} from '../lib/citations.mjs';
+import {normalizeLabel,referencesForMarker,citationText,normalizeTitle,inlineCitationOccurrences,superscriptBounds,superscriptCitations,referenceKey,referenceLabel} from '../lib/citations.mjs';
 import 'pdfjs-dist/web/pdf_viewer.css';
 GlobalWorkerOptions.workerSrc=workerURL;
 type Marker={key:string,host:HTMLElement,native?:boolean,left:number,top:number,width:number,height:number,references:any[]};
@@ -16,10 +17,36 @@ function Citation({marker,paper,papers,onOpen,onMessage}:any){
  const trigger=useRef<HTMLButtonElement>(null);
  const [details,setDetails]=useState(false),[abstracts,setAbstracts]=useState<Record<string,any>>({});
  const [hover,setHover]=useState(false),[menu,setMenu]=useState(false),[working,setWorking]=useState(false);
- const inLibrary=(r:any)=>papers.find((p:any)=>p.id===paper.citationLinks?.[referenceKey(r)]||(r.doi&&r.doi.toLowerCase()===p.doi?.toLowerCase())||normalizeTitle(r.title)===normalizeTitle(p.title));
+ const inLibrary=(r:any)=>papers.find((p:any)=>p.id===paper.citationLinks?.[referenceKey(r)]||localAbstractMatch(r,p));
  const index=(r:any)=>paper.references.findIndex((p:any)=>p===r||(p.label===r.label&&p.title===r.title));
  async function download(r:any,readNow=false){if(working)return;setWorking(true);onMessage(`Finding PDF: ${r.title}`);try{const result=await window.paperdump.downloadCitation(paper.id,index(r));onMessage(result.duplicate?`Already in library: ${result.title}`:`Imported: ${result.title}`);if(readNow){const imported=await window.paperdump.get(result.id);setDetails(false);setHover(false);setMenu(false);onOpen(imported);}}catch(e:any){onMessage(e.message.replace(/^Error invoking remote method '[^']+': Error: /,''));}finally{setWorking(false)}}
- useEffect(()=>{if(!details&&!hover)return;let active=true;for(const r of marker.references){window.paperdump.citationDetails(paper.id,index(r)).then((value:any)=>{if(active)setAbstracts(old=>({...old,[referenceKey(r)]:value}));}).catch(()=>{if(active)setAbstracts(old=>({...old,[referenceKey(r)]:{unavailable:true}}));});}return()=>{active=false};},[details,hover]);
+ const preview=details||hover;
+ useEffect(()=>{
+  if(!preview)return;
+  let active=true;
+  const timers:number[]=[];
+  async function load(r:any,attempt=0){
+   const key=referenceKey(r);
+   if(attempt)setAbstracts(old=>({...old,[key]:undefined}));
+   const value=await window.paperdump.citationDetails(paper.id,index(r)).catch(()=>({status:'temporary'}));
+   if(!active)return;
+   const retry=!attempt&&['timeout','temporary','rate_limited'].includes(value.status);
+   setAbstracts(old=>({...old,[key]:{...value,retry}}));
+   if(retry)timers.push(window.setTimeout(()=>load(r,1),value.retryAt?Math.max(500,value.retryAt-Date.now()+50):5000));
+  }
+  const start=()=>marker.references.forEach((r:any)=>void load(r));
+  if(details)start();else timers.push(window.setTimeout(start,150));
+  return()=>{active=false;timers.forEach(t=>window.clearTimeout(t));};
+ },[preview,details,paper.id,marker]);
+ function abstractText(r:any){
+  const result=abstracts[referenceKey(r)];
+  if(result?.abstract||r.abstract)return result?.abstract||r.abstract;
+  if(!result)return 'Loading abstract…';
+  if(result.status==='not_found')return 'No matching abstract found in the sources checked.';
+  if(result.status==='insufficient_metadata')return 'This citation needs a title or identifier to find an abstract.';
+  const reason=result.status==='rate_limited'?'A source is rate limiting requests.':result.status==='timeout'?'Abstract lookup timed out.':'Some abstract sources could not be reached.';
+  return reason+(result.retry?' Retrying automatically…':' Try again later.');
+ }
  const label=marker.references.map((r:any)=>referenceLabel(r)).join(', ');
  const card=useRef<HTMLDivElement>(null);
  const [position,setPosition]=useState({left:0,top:0});
@@ -28,7 +55,7 @@ function Citation({marker,paper,papers,onOpen,onMessage}:any){
  useLayoutEffect(()=>{if(!visible)return;const place=()=>{const anchor=trigger.current?.getBoundingClientRect(),popup=card.current;if(!anchor||!popup)return;const width=popup.offsetWidth,height=popup.offsetHeight;const left=Math.max(12,Math.min(innerWidth-width-12,anchor.left+anchor.width/2-width/2));const top=anchor.top>=height+12?anchor.top-height-9:Math.min(innerHeight-height-12,anchor.bottom+9);setPosition({left,top:Math.max(12,top)});};place();const observer=new ResizeObserver(place);if(card.current)observer.observe(card.current);window.addEventListener('resize',place);window.addEventListener('scroll',place,true);return()=>{observer.disconnect();window.removeEventListener('resize',place);window.removeEventListener('scroll',place,true)};},[visible,details]);
  useEffect(()=>{if(!visible)return;const outside=(e:PointerEvent)=>{const target=e.target as Node;if(trigger.current?.contains(target)||card.current?.contains(target)||(target as HTMLElement)?.closest?.('.citation-menu'))return;dismiss();};const escape=(e:KeyboardEvent)=>{if(e.key==='Escape')dismiss()};document.addEventListener('pointerdown',outside,true);document.addEventListener('keydown',escape);return()=>{document.removeEventListener('pointerdown',outside,true);document.removeEventListener('keydown',escape)};},[visible]);
  // A passive preview cannot intercept the pointer and generate a spurious leave/open loop.
- return <><ContextMenu modal={false} onOpenChange={value=>{setMenu(value);if(!value)setHover(false)}}><ContextMenuTrigger asChild><button ref={trigger} className="citation-target" style={marker.native?{left:0,top:0,width:'100%',height:'100%',zIndex:20}:{left:marker.left,top:marker.top,width:marker.width,height:marker.height}} aria-label={`Citation ${label}: ${marker.references.map((r:any)=>r.title).join('; ')}`} aria-expanded={visible} onClick={e=>{e.preventDefault();e.stopPropagation();setDetails(true);setHover(true)}} onPointerEnter={e=>{if(e.pointerType!=='touch')setHover(true)}} onPointerMove={e=>{if(e.pointerType!=='touch'&&!hover)setHover(true)}} onPointerLeave={()=>setHover(false)} onPointerDown={e=>{if(e.button===2)setHover(true)}}><span className="sr-only">Citation {label}</span></button></ContextMenuTrigger><ContextMenuContent className="citation-menu" onInteractOutside={dismiss} onCloseAutoFocus={event=>event.preventDefault()}>{marker.references.map((r:any,i:number)=><div key={i}>{marker.references.length>1&&<ContextMenuLabel className="citation-menu-title">{referenceLabel(r)} {r.title}</ContextMenuLabel>}{inLibrary(r)?<ContextMenuItem onSelect={()=>onOpen(inLibrary(r))}><BookOpen/> Open in library</ContextMenuItem>:<><ContextMenuItem disabled={working} onSelect={()=>download(r)}><Download/> Import and add to Inbox</ContextMenuItem><ContextMenuItem disabled={working} onSelect={()=>download(r,true)}><BookOpen/> Import and read now</ContextMenuItem></>}<ContextMenuItem onSelect={()=>window.paperdump.openCitation(paper.id,index(r)).catch((e:any)=>onMessage(e.message))}><ExternalLink/> Open source</ContextMenuItem><ContextMenuItem onSelect={()=>window.paperdump.openCitation(paper.id,index(r),true).catch((e:any)=>onMessage(e.message))}><Search/> Search online</ContextMenuItem><ContextMenuItem onSelect={()=>navigator.clipboard.writeText(citationText(r)).then(()=>onMessage('Citation copied')).catch(()=>onMessage('Could not copy citation.'))}><Copy/> Copy citation</ContextMenuItem>{i<marker.references.length-1&&<ContextMenuSeparator/>}</div>)}</ContextMenuContent></ContextMenu>{visible&&createPortal(<div ref={card} role={details?'dialog':'tooltip'} aria-label="Citation details" className={details?'citation-card citation-card-expanded':'citation-card'} style={{position:'fixed',left:position.left,top:position.top,zIndex:50,pointerEvents:details?'auto':'none',border:'1px solid #d8dfd1',borderRadius:6}}>{marker.references.map((r:any,i:number)=><article key={i}><div className="citation-card-meta"><span>{referenceLabel(r)}{r.year?' · '+r.year:''}</span>{inLibrary(r)&&<span>In library</span>}</div><h3>{r.title}</h3>{r.authors&&<p>{r.authors}</p>}{r.doi&&<small>DOI: {r.doi}</small>}{details&&<><h4>Abstract</h4><p className="citation-abstract">{abstracts[referenceKey(r)]?.abstract||r.abstract||(abstracts[referenceKey(r)]?'Abstract unavailable.':'Loading abstract…')}</p>{inLibrary(r)?<button className="primary" onClick={()=>{setDetails(false);onOpen(inLibrary(r))}}><BookOpen size={16}/> Open in library</button>:<div className="citation-import-actions"><button className="secondary" disabled={working} onClick={()=>download(r)}><Download size={16}/>{working?'Finding PDF…':'Import and add to Inbox'}</button><button className="primary" disabled={working} onClick={()=>download(r,true)}><BookOpen size={16}/> Import and read now</button></div>}</>}</article>)}</div>,document.body)}</>;
+ return <><ContextMenu modal={false} onOpenChange={value=>{setMenu(value);if(!value)setHover(false)}}><ContextMenuTrigger asChild><button ref={trigger} className="citation-target" style={marker.native?{left:0,top:0,width:'100%',height:'100%',zIndex:20}:{left:marker.left,top:marker.top,width:marker.width,height:marker.height}} aria-label={`Citation ${label}: ${marker.references.map((r:any)=>r.title).join('; ')}`} aria-expanded={visible} onClick={e=>{e.preventDefault();e.stopPropagation();setDetails(true);setHover(true)}} onPointerEnter={e=>{if(e.pointerType!=='touch')setHover(true)}} onPointerMove={e=>{if(e.pointerType!=='touch'&&!hover)setHover(true)}} onPointerLeave={()=>setHover(false)} onPointerDown={e=>{if(e.button===2)setHover(true)}}><span className="sr-only">Citation {label}</span></button></ContextMenuTrigger><ContextMenuContent className="citation-menu" onInteractOutside={dismiss} onCloseAutoFocus={event=>event.preventDefault()}>{marker.references.map((r:any,i:number)=><div key={i}>{marker.references.length>1&&<ContextMenuLabel className="citation-menu-title">{referenceLabel(r)} {r.title}</ContextMenuLabel>}{inLibrary(r)?<ContextMenuItem onSelect={()=>onOpen(inLibrary(r))}><BookOpen/> Open in library</ContextMenuItem>:<><ContextMenuItem disabled={working} onSelect={()=>download(r)}><Download/> Import and add to Inbox</ContextMenuItem><ContextMenuItem disabled={working} onSelect={()=>download(r,true)}><BookOpen/> Import and read now</ContextMenuItem></>}<ContextMenuItem onSelect={()=>window.paperdump.openCitation(paper.id,index(r)).catch((e:any)=>onMessage(e.message))}><ExternalLink/> Open source</ContextMenuItem><ContextMenuItem onSelect={()=>window.paperdump.openCitation(paper.id,index(r),true).catch((e:any)=>onMessage(e.message))}><Search/> Search online</ContextMenuItem><ContextMenuItem onSelect={()=>navigator.clipboard.writeText(citationText(r)).then(()=>onMessage('Citation copied')).catch(()=>onMessage('Could not copy citation.'))}><Copy/> Copy citation</ContextMenuItem>{i<marker.references.length-1&&<ContextMenuSeparator/>}</div>)}</ContextMenuContent></ContextMenu>{visible&&createPortal(<div ref={card} role={details?'dialog':'tooltip'} aria-label="Citation details" className={details?'citation-card citation-card-expanded':'citation-card'} style={{position:'fixed',left:position.left,top:position.top,zIndex:50,pointerEvents:details?'auto':'none',border:'1px solid #d8dfd1',borderRadius:6}}>{marker.references.map((r:any,i:number)=><article key={i}><div className="citation-card-meta"><span>{referenceLabel(r)}{r.year?' · '+r.year:''}</span>{inLibrary(r)&&<span>In library</span>}</div><h3>{r.title||abstracts[referenceKey(r)]?.title||r.doi||r.url}</h3>{r.authors&&<p>{r.authors}</p>}{r.doi&&<small>DOI: {r.doi}</small>}{details&&<><h4>Abstract</h4><p className="citation-abstract">{abstractText(r)}</p>{inLibrary(r)?<button className="primary" onClick={()=>{setDetails(false);onOpen(inLibrary(r))}}><BookOpen size={16}/> Open in library</button>:<div className="citation-import-actions"><button className="secondary" disabled={working} onClick={()=>download(r)}><Download size={16}/>{working?'Finding PDF…':'Import and add to Inbox'}</button><button className="primary" disabled={working} onClick={()=>download(r,true)}><BookOpen size={16}/> Import and read now</button></div>}</>}</article>)}</div>,document.body)}</>;
 }
 function textInside(rect:DOMRect,spans:{span:HTMLElement,box:DOMRect}[]){let result='';for(const {span,box} of spans){if(box.right<rect.left||box.left>rect.right||box.bottom<rect.top||box.top>rect.bottom)continue;const node=span.firstChild;if(!node||node.nodeType!==Node.TEXT_NODE)continue;if(box.left>=rect.left-.6&&box.right<=rect.right+.6){result+=node.textContent;continue;}const range=document.createRange();for(let i=0;i<(node.textContent?.length||0);i++){range.setStart(node,i);range.setEnd(node,i+1);const r=range.getBoundingClientRect();const x=(r.left+r.right)/2,y=(r.top+r.bottom)/2;if(x>=rect.left-.6&&x<=rect.right+.6&&y>=rect.top-1&&y<=rect.bottom+1)result+=node.textContent![i];}range.detach();}return result.trim();}
 export default function PaperReader({paper,papers,bytes,active=true,defaultWidth=DEFAULT_PAPER_WIDTH,onSaveDefaultWidth,onOpen,onMessage}:any){
@@ -66,6 +93,7 @@ export default function PaperReader({paper,papers,bytes,active=true,defaultWidth
  // External PDF hyperlinks go through the desktop bridge; scripts/forms stay disabled.
  links.addLinkAttributes=(link:HTMLAnchorElement,url:string)=>{link.href='#';link.addEventListener('click',e=>{e.preventDefault();window.paperdump.openLink(url).catch((e:any)=>onMessage(e.message));});};
  const started=performance.now();let painted=false;eventBus.on('pagerendered',()=>{if(!painted){painted=true;console.info('[reader timing] first page painted',Math.round(performance.now()-started),'ms');}});
+ const pageText=new WeakMap<object,Promise<any>>();
  const annotationCache=new Map<number,Promise<any[]>>();const destinationReferences=new Map<string,any[]>();const annotationRuns=new Map<number,number>();
  async function annotate(pageNumber:number){if(stopped||!activeRef.current)return;const run=(annotationRuns.get(pageNumber)||0)+1;annotationRuns.set(pageNumber,run);const view=viewer.getPageView(pageNumber-1);const pageDiv=view?.div as HTMLElement;if(!pageDiv||!view.textLayer?.div)return;const spans=Array.from(pageDiv.querySelectorAll<HTMLElement>('.textLayer span'));if(!spans.length)return;let host=pageDiv.querySelector<HTMLElement>('.citation-overlay');if(!host){host=document.createElement('div');host.className='citation-overlay';pageDiv.append(host);}const found:Marker[]=[];
  if(!annotationCache.has(pageNumber))annotationCache.set(pageNumber,view.pdfPage.getAnnotations({intent:'display'}));const annotations=await annotationCache.get(pageNumber)!;if(stopped||!pageDiv.isConnected||annotationRuns.get(pageNumber)!==run)return;const rect=pageDiv.getBoundingClientRect();const spanBoxes=spans.map(span=>({span,box:span.getBoundingClientRect()}));
@@ -92,8 +120,17 @@ export default function PaperReader({paper,papers,bytes,active=true,defaultWidth
  const range=document.createRange();range.setStart(first.node,start-first.start);range.setEnd(last.node,end-last.start);
  let part=0;for(const box of Array.from(range.getClientRects())){const left=box.left-rect.left,top=box.top-rect.top;if(!box.width||!box.height||found.some(m=>m.left<left+box.width&&m.left+m.width>left&&m.top<top+box.height&&m.top+m.height>top&&m.references.some(r=>references.some((ref:any)=>referenceKey(ref)===referenceKey(r)))))continue;
  found.push({key:`${pageNumber}:text-${start}-${part++}`,host,left,top,width:box.width,height:box.height,references});}range.detach();}
+ const pdfPage=view.pdfPage;
+ if(!pageText.has(pdfPage))pageText.set(pdfPage,pdfPage.getTextContent());
+ const content=await pageText.get(pdfPage)!.catch(()=>null);
+ if(stopped||!pageDiv.isConnected||annotationRuns.get(pageNumber)!==run)return;
+ for(const mark of superscriptCitations(content?.items||[],paperRef.current.references||[])){
+  const {left,top,width,height}=superscriptBounds(view.viewport,mark);
+  if(found.some(m=>m.left<left+width&&m.left+m.width>left&&m.top<top+height&&m.top+m.height>top))continue;
+  found.push({key:`${pageNumber}:raised-${mark.x}-${mark.y}`,host,left:left-1,top:top-1,width:width+2,height:height+2,references:mark.references});
+ }
  setMarkers(previous=>({...previous,[pageNumber]:found}));}
- const pending=new Map<number,number>();const safeAnnotate=(e:any)=>{const n=e.pageNumber;if(pending.has(n))window.cancelIdleCallback(pending.get(n)!);pending.set(n,window.requestIdleCallback(()=>{pending.delete(n);annotate(n).catch(()=>{});},{timeout:1000}));};
+ const pending=new Map<number,number>();const safeAnnotate=(e:any)=>{const n=e.pageNumber;if(pending.has(n))window.cancelIdleCallback(pending.get(n)!);pending.set(n,window.requestIdleCallback(()=>{pending.delete(n);annotate(n).catch(error=>console.warn("Citation overlay failed on page",n,error));},{timeout:1000}));};
  eventBus.on('pagerendered',safeAnnotate);eventBus.on('textlayerrendered',safeAnnotate);eventBus.on('annotationlayerrendered',safeAnnotate);
  eventBus.on('pagechanging',(e:any)=>{setPage(e.pageNumber);localStorage.setItem(`reader-page:${paper.id}`,String(e.pageNumber));});
  eventBus.on('scalechanging',(e:any)=>{if(!applyingDefaultWidth)followingDefaultWidth=false;setZoom(Math.round(e.scale*100));});
@@ -104,7 +141,7 @@ export default function PaperReader({paper,papers,bytes,active=true,defaultWidth
  const resize=new ResizeObserver(()=>{if(!activeRef.current||!container.current?.clientWidth)return;refreshWidth();});resize.observe(container.current);
  return()=>{stopped=true;scrollElement.removeEventListener('wheel',pinch);unsubscribePinch?.();clearTimeout(pinchTimer);cancelAnimationFrame(pinchFrame);window.removeEventListener('keydown',historyKeys);for(const task of pending.values())window.cancelIdleCallback(task);resize.disconnect();runtime.current=null;viewer.setDocument(null as any);links.setDocument(null);loading.destroy();};
  },[bytes]);
- useEffect(()=>{if(!active)return;const r=runtime.current;if(r)for(let i=1;i<=r.viewer.pagesCount;i++)r.annotate(i).catch(()=>{});},[paper.references,active]);
+ useEffect(()=>{if(!active)return;const r=runtime.current;if(r)for(let i=1;i<=r.viewer.pagesCount;i++)r.annotate(i).catch((error:unknown)=>console.warn("Citation overlay failed on page",i,error));},[paper.references,active]);
  useLayoutEffect(()=>{const r=runtime.current;if(active&&r){r.refreshWidth();}},[active]);
  useLayoutEffect(()=>{runtime.current?.applyDefaultWidth();},[defaultWidth]);
  const changePage=(n:number)=>{if(runtime.current&&n>=1&&n<=pages){runtime.current.remember();runtime.current.viewer.currentPageNumber=n;}};

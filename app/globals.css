@@ -146,3 +146,14 @@ body{margin:0;font-family:Arial,Helvetica,sans-serif;background:var(--background
 .published-version{border-block:1px solid #dce3d5;margin:18px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}
 .published-version p{margin-top:6px}
 .published-version button{min-width:0;text-align:left;overflow-wrap:anywhere}
+
+/* PDF.js puts author-specified link borders in inline styles or an SVG background. */
+.paper-pages .annotationLayer .linkAnnotation[data-internal-link]{
+  border-width:0!important;
+  background-image:none!important;
+}
+.paper-pages .annotationLayer .linkAnnotation[data-internal-link] > a:focus-visible{
+  outline:2px solid currentColor;
+  outline-offset:1px;
+}
+.paper-pages .citation-target:hover:not(:focus-visible){outline:none;background:#61778821}
